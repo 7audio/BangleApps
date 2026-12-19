@@ -1,0 +1,17 @@
+{
+  "id": "hrmtoggle",
+  "name": "HRM Toggle",
+  "shortName": "HRM Toggle",
+  "version": "0.01",
+  "description": "Single ON/OFF toggle for the heart rate monitor. When enabled, shows a BPM widget next to the steps widget and automatically turns off after more than 10 minutes without a valid reading.",
+  "icon": "icon.png",
+  "tags": "health,hrm,widget,tool",
+  "supports": ["BANGLEJS2"],
+  "readme": "README.md",
+  "storage": [
+    {"name":"hrmtoggle.app.js","url":"app.js"},
+    {"name":"hrmtoggle.wid.js","url":"widget.js"},
+    {"name":"hrmtoggle.img","url":"app-icon.js","evaluate":true}
+  ],
+  "data": [{"name":"hrmtoggle.json"}]
+}
