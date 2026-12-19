@@ -33,6 +33,9 @@
   }
 
   function applyPower() {
+    // Re-assert this app's claim. boot.js also does this on every load() because
+    // Bangle._PWR is cleared on full reload; the widget covers reload() toggles
+    // and clocks that call loadWidgets() after boot.
     Bangle.setHRMPower(settings.enabled ? 1 : 0, ID);
   }
 

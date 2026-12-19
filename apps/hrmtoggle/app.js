@@ -22,6 +22,16 @@ function setEnabled(on) {
   var s = loadSettings();
   s.enabled = !!on;
   if (on) s.lastValid = Date.now();
+  // Claim/release HRM here — do not rely only on the widget reload path
+  // (WIDGETS may be missing if loadWidgets was a no-op after fast-load).
+  if (on) {
+    // 0→1 edge forces sensor init if the hardware flag was already set
+    // (setHRMPower no-ops when wasOn===isOn).
+    Bangle.setHRMPower(0, WID_ID);
+    Bangle.setHRMPower(1, WID_ID);
+  } else {
+    Bangle.setHRMPower(0, WID_ID);
+  }
   saveSettings(s);
   draw();
 }
