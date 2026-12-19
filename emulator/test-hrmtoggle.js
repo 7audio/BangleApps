@@ -132,8 +132,27 @@ async function run() {
   assert('sortorder 1 (beside steps)', state && state.sortorder === 1);
   assert('enabled false', state && !state.settings.enabled);
 
+  // Emulator firmware builds often stub setHRMPower (no HEARTRATE) so Bangle._PWR
+  // stays empty — wrap it to record app-id claims for assertions.
+  function installPowerSpy() {
+    emu.tx(`
+      global.__hrmPowerLog = [];
+      if (!Bangle.__hrmtoggleOrigSetHRMPower) {
+        Bangle.__hrmtoggleOrigSetHRMPower = Bangle.setHRMPower;
+        Bangle.setHRMPower = function(on, id) {
+          __hrmPowerLog.push({on:!!on, id:""+id});
+          try { return Bangle.__hrmtoggleOrigSetHRMPower.apply(Bangle, arguments); }
+          catch(e) { return !!on; }
+        };
+      }
+      __hrmPowerLog = [];
+    \n`);
+    emu.idle();
+  }
+
   // --- Enable via settings + reload (as app does) ---
   console.log('\n2) Enable HRM + show widget');
+  installPowerSpy();
   emu.tx(`
     require("Storage").writeJSON("hrmtoggle.json",{enabled:true,lastValid:Date.now()});
     if (WIDGETS.hrmtoggle) WIDGETS.hrmtoggle.reload();
@@ -142,19 +161,48 @@ async function run() {
   await sleep(200);
   state = evalExpr(`
     var w = WIDGETS.hrmtoggle;
+    var log = __hrmPowerLog || [];
+    var claimed = log.some(function(e){ return e.on && e.id==="hrmtoggle"; });
     return {
       width: w && w.width,
       hrmOn: Bangle.isHRMOn && Bangle.isHRMOn(),
+      claimed: claimed,
+      log: log,
       settings: require("Storage").readJSON("hrmtoggle.json",1)||{}
     };
   `);
   assert('width 24 when on', state && state.width === 24);
   assert('enabled true', state && state.settings.enabled === true);
-  // Emulator may not report isHRMOn(); still verify we requested power via width/settings
+  assert('widget reload calls setHRMPower(1,"hrmtoggle")', state && state.claimed === true);
+  // Emulator may not report isHRMOn(); power claim is verified via spy above
   if (state && state.hrmOn === false)
-    console.log('  · note: Bangle.isHRMOn() is false in emulator (expected)');
+    console.log('  · note: Bangle.isHRMOn() is false in emulator (expected); setHRMPower spy checked');
   else
     assert('HRM powered', state && state.hrmOn === true);
+
+  // --- boot.js re-asserts power without Health (Health interval off) ---
+  console.log('\n2b) boot.js power claim with Health HRM off');
+  installPowerSpy();
+  emu.tx(`
+    require("Storage").writeJSON("health.json",{hrm:0});
+    require("Storage").writeJSON("hrmtoggle.json",{enabled:true,lastValid:Date.now()});
+    eval(require("Storage").read("hrmtoggle.boot.js"));
+  \n`);
+  emu.idle();
+  await sleep(100);
+  state = evalExpr(`
+    var log = __hrmPowerLog || [];
+    var claimed = log.some(function(e){ return e.on && e.id==="hrmtoggle"; });
+    return {
+      claimed: claimed,
+      log: log,
+      healthHrm: (require("Storage").readJSON("health.json",1)||{}).hrm,
+      hasBoot: !!require("Storage").read("hrmtoggle.boot.js")
+    };
+  `);
+  assert('boot.js file present on watch', state && state.hasBoot === true);
+  assert('Health HRM interval is off', state && state.healthHrm === 0);
+  assert('boot.js calls setHRMPower(1,"hrmtoggle") without Health', state && state.claimed === true);
 
   // --- Simulated valid HRM reading ---
   console.log('\n3) Valid HRM reading updates lastValid');
@@ -231,20 +279,42 @@ async function run() {
 
   // Tap center of toggle button (approx with widgets: appRect.y~24)
   // btnY = R.y + floor(R.h * 0.32), R≈{0,24,176,152} → btnY≈24+48=72, btnH≈63 → center ~103
+  installPowerSpy();
   emu.tx(`Bangle.emit("touch", 1, {x:88, y:103, type:1});\n`);
   emu.idle();
   await sleep(300);
   await takeScreenshot('hrmtoggle-app-on.png');
-  state = evalExpr(`return require("Storage").readJSON("hrmtoggle.json",1)||{};`);
+  state = evalExpr(`
+    var s = require("Storage").readJSON("hrmtoggle.json",1)||{};
+    var log = __hrmPowerLog || [];
+    // App enable uses a 0→1 edge (widget reload may append another on=1 after)
+    var edge = false;
+    for (var i=0;i<log.length-1;i++) {
+      if (!log[i].on && log[i+1].on && log[i].id==="hrmtoggle" && log[i+1].id==="hrmtoggle")
+        edge = true;
+    }
+    var claimed = log.some(function(e){ return e.on && e.id==="hrmtoggle"; });
+    return { enabled:s.enabled, lastValid:s.lastValid, claimed:claimed, edge:edge, log:log };
+  `);
   assert('tap enables', state && state.enabled === true);
   assert('tap resets lastValid', state && state.lastValid > 0);
+  assert('tap claims HRM via setHRMPower', state && state.claimed === true);
+  assert('tap uses 0→1 power edge', state && state.edge === true);
 
+  installPowerSpy();
   emu.tx(`Bangle.emit("touch", 1, {x:88, y:103, type:1});\n`);
   emu.idle();
   await sleep(300);
   await takeScreenshot('hrmtoggle-app-off-again.png');
-  state = evalExpr(`return require("Storage").readJSON("hrmtoggle.json",1)||{};`);
+  state = evalExpr(`
+    var s = require("Storage").readJSON("hrmtoggle.json",1)||{};
+    var log = __hrmPowerLog || [];
+    var released = log.some(function(e){ return !e.on && e.id==="hrmtoggle"; });
+    var stillOn = log.some(function(e){ return e.on && e.id==="hrmtoggle"; });
+    return { enabled:s.enabled, released:released, stillOn:stillOn, log:log };
+  `);
   assert('second tap disables', state && state.enabled === false);
+  assert('second tap releases HRM via setHRMPower(0)', state && state.released === true);
 
   // clearInterval(undefined) guard smoke test — widget startChecker
   assert('no clearInterval(undefined) errors', !consoleLog.includes('clearInterval(undefined)'));

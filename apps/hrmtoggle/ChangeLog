@@ -1,1 +1,2 @@
 0.01: Initial release
+0.02: Keep HRM powered independently of Health (boot.js + app-level setHRMPower)

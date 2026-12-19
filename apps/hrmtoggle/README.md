@@ -1,6 +1,6 @@
 # HRM Toggle
 
-A simple ON/OFF control for the Bangle.js 2 heart rate monitor.
+A simple ON/OFF control for the Bangle.js 2 heart rate monitor. It runs **independently of the Health app** — you do not need Health's "HRM Interval" for continuous readings.
 
 ## App
 
@@ -10,7 +10,11 @@ Open **HRM Toggle** from the launcher. Tap the large ON/OFF control to enable or
 
 When ON, a small BPM widget appears in the top-left widget bar, positioned next to the steps/pedometer widget (`area: "tl"`, `sortorder: 1`).
 
-When OFF, the widget takes no space (width 0) and HRM power requested by this app is released.
+When OFF, the widget takes no space (width 0) and HRM power requested by this app is released (`Bangle.setHRMPower(0, "hrmtoggle")`).
+
+## Power management
+
+On every app/clock load, `hrmtoggle.boot.js` re-reads `hrmtoggle.json` and re-asserts `Bangle.setHRMPower(..., "hrmtoggle")`. That is required because a full `load()` clears `Bangle._PWR` (where power requests live). The app and widget also claim/release power when you toggle.
 
 ## Auto-off
 

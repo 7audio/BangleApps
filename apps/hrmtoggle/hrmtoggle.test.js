@@ -30,6 +30,17 @@ function applyToggle(settings, on, now) {
   return next;
 }
 
+/** Mirrors boot.js: power request from persisted settings alone (no Health). */
+function bootPowerRequest(settings) {
+  return !!(settings && settings.enabled);
+}
+
+/** App toggle issues a 0→1 edge when enabling so sensor init cannot be skipped. */
+function appPowerSequence(on) {
+  if (on) return [0, 1];
+  return [0];
+}
+
 let passed = 0;
 let failed = 0;
 
@@ -85,6 +96,16 @@ console.log("\npersist shape");
   const stored = { enabled: true, lastValid: 42 };
   assert("round-trip keys", Object.keys(stored).sort().join(",") === "enabled,lastValid");
 }
+
+console.log("\nbootPowerRequest() — independent of Health");
+assert("boot requests power when enabled", bootPowerRequest({ enabled: true }));
+assert("boot releases power when disabled", !bootPowerRequest({ enabled: false }));
+assert("boot releases when settings missing", !bootPowerRequest(null));
+assert("boot ignores Health; only hrmtoggle.json", bootPowerRequest({ enabled: true, healthHrm: 0 }));
+
+console.log("\nappPowerSequence()");
+assert("enable forces 0 then 1", appPowerSequence(true).join(",") === "0,1");
+assert("disable only 0", appPowerSequence(false).join(",") === "0");
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
