@@ -14,6 +14,8 @@ let endTime = 0;
 let finished = false;
 let runningHistoryEntry;
 let timerInterval;
+let finishTimeout;
+let lastTick;
 let alertTimeouts = [];
 
 function draw() {
@@ -80,37 +82,72 @@ function alert() {
   }
 }
 
+function stopTimers() {
+  if (timerInterval !== undefined) clearInterval(timerInterval);
+  if (finishTimeout !== undefined) clearTimeout(finishTimeout);
+  if (cancelTimeout !== undefined) clearTimeout(cancelTimeout);
+  timerInterval = finishTimeout = cancelTimeout = undefined;
+}
+
+function finishTimer() {
+  if (!endTime) return;
+  endTime = 0;
+  stopTimers();
+  finished = true;
+  alert();
+  history.push(runningHistoryEntry);
+  if (history.length > maxHistory) history.shift();
+  draw();
+  storage.writeJSON(dataFile, history);
+}
+
 function updateTimer() {
-  if (endTime <= Date.now()) {
-    if (timerInterval) clearInterval(timerInterval);
-    timerInterval = undefined;
-    endTime = 0;
-    finished = true;
-    // only timers that ran to completion go into the history
-    history.push(runningHistoryEntry);
-    if (history.length > maxHistory) history.shift();
-    storage.writeJSON(dataFile, history);
-    draw();
-    alert();
-    return;
+  if (!endTime) return;
+  lastTick = Date.now();
+  if (lastTick >= endTime) finishTimer();
+  else draw();
+}
+
+function scheduleFinish() {
+  const remaining = endTime - Date.now();
+  if (remaining > 0) {
+    finishTimeout = setTimeout(scheduleFinish, Math.max(1, Math.ceil(remaining)));
+  } else {
+    finishTimer();
   }
+}
+
+function scheduleTimer() {
+  lastTick = Date.now();
+  timerInterval = setInterval(updateTimer, 1000);
+  scheduleFinish();
   draw();
 }
 
+// User input still reaches the app if the countdown callbacks stop.
+function checkTimer() {
+  if (!endTime) return;
+  const now = Date.now();
+  if (now >= endTime) {
+    finishTimer();
+  } else if (now - lastTick > 2000) {
+    stopTimers();
+    scheduleTimer();
+  }
+}
+
 function startTimer(minutes, historyEntry) {
-  if (timerInterval) clearInterval(timerInterval);
+  stopTimers();
   clearAlert();
   lastDuration = minutes;
   runningHistoryEntry = historyEntry === undefined ? minutes : historyEntry;
   endTime = Date.now() + minutes * 60000;
   finished = false;
-  draw();
-  timerInterval = setInterval(updateTimer, 250);
+  scheduleTimer();
 }
 
 function cancelTimer() {
-  if (timerInterval) clearInterval(timerInterval);
-  timerInterval = undefined;
+  stopTimers();
   clearAlert();
   endTime = 0;
   finished = false;
@@ -119,6 +156,7 @@ function cancelTimer() {
 }
 
 function onDrag(e) {
+  checkTimer();
   const R = Bangle.appRect;
   if (e.b && !cancelTimeout) {
     if (endTime && e.y < R.y + Math.floor(R.h * 0.48)) {
@@ -131,11 +169,13 @@ function onDrag(e) {
 }
 
 function onButton() {
+  checkTimer();
   page = (page + 1) % pages.length;
   draw();
 }
 
 function onTouch(_button, point) {
+  checkTimer();
   const R = Bangle.appRect;
   const width = R.w;
   const height = R.h;
