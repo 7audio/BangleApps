@@ -9,3 +9,4 @@
 0.09: Show the selected timer duration next to the countdown
 0.10: Replace the 4-minute button with a 2-minute "nxt" shortcut, shown as "|" in timer history
 0.11: Fix startup compatibility with older watch interpreters
+0.12: Recover stalled countdowns on touch or button input and schedule a separate completion alert.
